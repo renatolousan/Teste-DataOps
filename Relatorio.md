@@ -16,23 +16,23 @@
 
 ## Como a cadência de requisições é gerenciada pelo script?
 
-### Estratégias Implementadas
+### Resolução:
 
-1. **Rate Limiting**: 6 reqs por segundo
+1. **Rate limit**: 6 reqs por segundo
    ```python
    @sleep_and_retry
    @limits(calls=6, period=1)  # até 6 req/segundo
    def _post(self, url: str, data: dict) -> requests.Response:
    ```
 
-2. **Delay Manual**: 0.5 segundos entre páginas
+2. **Delay**: 0.5 segundos entre páginas
    ```python
    self.delay_between_requests = 0.5  # segundos
    # No loop principal:
    time.sleep(self.delay_between_requests)
    ```
 
-3. **Backoff Exponencial**: 0.5-6 segundos em falhas
+3. **Backoff exponencial**: 0.5-6 segundos em falhas
    ```python
    @retry(reraise=True,
           stop=stop_after_attempt(5),
@@ -40,7 +40,7 @@
           retry=retry_if_exception_type(RequestException))
    ```
 
-4. **Jitter Aleatório**: 0.5-1.5 segundos na renovação de sessão
+4. **Jitter randômico**: 0.5-1.5 segundos na renovação de sessão
    ```python
    def _refresh_session(self):
        # jitter aleatório antes de reabrir
@@ -48,7 +48,7 @@
        self._init_session()
    ```
 
-5. **Retry Automático**: 5 tentativas no máximo por requisição
+5. **Auto-retry**: 5 tentativas no máximo por requisição
    ```python
    @retry(reraise=True,
           stop=stop_after_attempt(5),  # 5 tentativas máximo
@@ -59,21 +59,21 @@
 
 ### Principais Barreiras Contornadas
 
-1. **Bot Manager Radware**: indentifica e renova automaticamente a sessão.
+1. **Bot Manager**: indentifica e renova automaticamente a sessão.
    ```python
    def _is_captcha(self, text: str) -> bool:
        t = text[:2048].lower()
        return ("radware bot manager" in t) or ("captcha" in t and "radware" in t)
    ```
 
-2. **User-Agent Fingerprinting**: User-Agents gerados randomicamente.
+2. **Fingerprinting de User-Agent (device fingerprinting)**: User-Agents gerados randomicamente.
    ```python
    from fake_useragent import UserAgent
    self.ua = UserAgent()
    ua = self.ua.random  # Novo UA a cada sessão
    ```
 
-3. **Headers HTTP**: Headers que simulam um navegador padrão.
+3. **HTTP headers**: Headers que simulam um navegador padrão.
    ```python
    s.headers.update({
        "User-Agent": ua,
@@ -85,7 +85,7 @@
    })
    ```
 
-4. **Cookies e Sessão**: Persistência de estado.
+4. **Cookies e sessões**: Persistência de estado.
    ```python
    def _init_session(self):
        s = requests.Session()
@@ -93,14 +93,14 @@
        self.session = s
    ```
 
-5. **HTML Malformado**: REGEX para padrões quebrados
+5. **HTML mal-formatado**: REGEX para padrões quebrados
    ```python
    # HTML quebrado: <option value='260'>MANAUS<br><option value='269'>NOVA OLINDA
    option_pattern = r"<option value='([^']+)'>([^<]+)"
    matches = re.findall(option_pattern, html)
    ```
 
-6. **Endpoints Fragmentados**: Fluxo multi-etapas para diferentes estados da página.
+6. **Endpoints**: Fluxo multi-etapas para diferentes estados da página.
    ```python
    URL_CIDADES = f"{SISTEMA}/carregaListaCidades.asp"    # 1. Código da cidade
    URL_BAIRROS = f"{SISTEMA}/carregaListaBairros.asp"    # 2. Lista bairros
@@ -108,20 +108,13 @@
    URL_LISTA = f"{SISTEMA}/carregaListaImoveis.asp"      # 4. Carrega páginas
    ```
 
-7. **Campos Hidden**: Extrai automaticamente campos dinâmicos.
+7. **Campos hidden**: Extrai automaticamente campos dinâmicos.
    ```python
    # hdnImov1, hdnImov2, hdnImov3... para paginação
    for inp in soup.find_all('input'):
        if iid.startswith('hdnImov'):
            idx = int(iid.replace('hdnImov', ''))
            ids_por_pagina[idx] = inp.get('value')
-   ```
-
-8. **Jitter Temporal**: Delays aleatórios para melhorar a cadência das requisições.
-   ```python
-   def _refresh_session(self):
-       time.sleep(0.5 + random.random())  # 0.5-1.5s aleatório
-       self._init_session()
    ```
 
 ## Lista de features extraídas dos imóveis
@@ -135,7 +128,7 @@
 
 ### Como cada desafio técnico foi resolvido:
 
-1. **Sistema Anti-Bot Radware**: Detecção automática e renovação de sessão
+1. **Sistema anti-bot**: detecção automática e renovação de sessão
    ```python
    def _is_captcha(self, text: str) -> bool:
        t = text[:2048].lower()
@@ -147,7 +140,7 @@
        raise RequestException("captcha")
    ```
 
-2. **Fluxo Multi-Etapas**: 4 endpoints sequenciais simulando navegação humana
+2. **Fluxo de etapas sequenciais**: 4 endpoints sequenciais simulando navegação
    ```python
    # 1) Descobrir código da cidade
    cod_cidade = self._obter_codigo_cidade(self.estado, self.cidade)
@@ -159,7 +152,7 @@
    frag = self._carregar_pagina_fragmento(ids)
    ```
 
-3. **HTML Malformado**: Parsing robusto com regex especializados
+3. **HTML malformado**: Parsing robusto com regex especializados
    ```python
    # HTML quebrado: <option value='260'>MANAUS<br><option value='269'>
    option_pattern = r"<option value='([^']+)'>([^<]+)"
@@ -171,7 +164,7 @@
    ]
    ```
 
-4. **Paginação Complexa**: Extração de IDs hidden dinâmicos (`hdnImov1..N`)
+4. **Paginação**: Extração de IDs hidden dinâmicos (`hdnImov1..N`)
    ```python
    def _extrair_ids_e_paginacao(self, html: str):
        ids_por_pagina: Dict[int, str] = {}
@@ -183,7 +176,7 @@
        return ids_por_pagina, total_paginas, total_registros
    ```
 
-5. **Mapeamento de Cidades**: Consulta dinâmica + algoritmos de matching
+5. **Mapeando cidades**: Consulta dinâmica + algoritmos de matching
    ```python
    def _obter_codigo_cidade(self, estado: str, nome_cidade: str):
        # Busca exata primeiro
@@ -199,7 +192,7 @@
            return override
    ```
 
-6. **Detecção de Bairros**: Lista oficial + padrões linguísticos
+6. **Detecção dos bairros**: Lista oficial + padrões encontrados comumente
    ```python
    def detect_bairro_from_endereco(self, endereco):
        # Usar lista oficial de bairros
@@ -213,7 +206,7 @@
                return endereco_upper[start_pos:].split(',')[0]
    ```
 
-7. **Rate Limiting Agressivo**: Múltiplas camadas de controle de velocidade
+7. **Rate limit**: Múltiplas camadas de controle de velocidade
    ```python
    @sleep_and_retry
    @limits(calls=6, period=1)  # 6 req/segundo
@@ -224,7 +217,7 @@
        time.sleep(self.delay_between_requests)
    ```
 
-8. **Limpeza de Dados**: Remoção de informações irrelevantes
+8. **Limpeza dos dados**: Remoção de informações irrelevantes
    ```python
    def _clean_endereco(self, endereco_bruto):
        padroes_a_remover = [
@@ -247,7 +240,7 @@
        # Detecção automática de falhas e retry
    ```
 
-10. **Estruturas Inconsistentes**: Múltiplos parsers e fallbacks
+10. **Estruturas incosistentes**: Múltiplos parsers e fallbacks
     ```python
     def extract_imoveis_from_page(self, html_content):
         # Estratégia principal
@@ -259,7 +252,7 @@
             imoveis = self._extract_from_fallback_methods(soup)
     ```
 
-11. **Simulação Humana**: Headers completos + timing natural
+11. **Simulação humana**: Headers completos + timing natural
     ```python
     s.headers.update({
         "User-Agent": self.ua.random,
@@ -273,7 +266,7 @@
     s.get(self.search_url, timeout=30)
     ```
 
-12. **Debugging**: Logging abrangente + salvamento de HTML
+12. **Logs e debug**: Logging abrangente + salvamento de HTML
     ```python
     def debug_save_html(self, html_content, filename="debug_page.html"):
         with open(filename, 'w', encoding='utf-8') as f:
